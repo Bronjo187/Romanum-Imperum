@@ -11,6 +11,7 @@ import { UnitsModule } from './units/unitsModule.js';
 import { CampaignModule } from './gameplay/campaignModule.js';
 import { PoliticsModule } from './gameplay/politicsModule.js';
 import { RecruitmentModule } from './gameplay/recruitmentModule.js';
+import { ResearchModule } from './gameplay/researchModule.js';
 import { FogOfWarModule } from './fog/fogOfWar.js';
 import { FogRenderer } from './fog/fogRenderer.js';
 import { UnitRenderer } from './units/unitRenderer.js';
@@ -90,11 +91,18 @@ function bootstrap() {
     eventBus,
   });
 
+  // Forschungssystem (3 Zweige × 4 Stufen, deterministische Integer-Ticks)
+  const researchModule = new ResearchModule({
+    gameState,
+    eventBus,
+  });
+
   const commandDispatcher = new CommandDispatcher({
     unitsModule,
     politicsModule,
     recruitmentModule,
     campaignModule,
+    researchModule,
     eventBus,
   });
 
@@ -195,6 +203,7 @@ function bootstrap() {
     campaignModule,
     politicsModule,
     recruitmentModule,
+    researchModule,
     fogOfWar,
     fogRenderer,
     commandDispatcher,

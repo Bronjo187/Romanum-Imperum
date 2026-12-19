@@ -20,19 +20,21 @@ const ORTHO_DIRS = [
 /**
  * Berechnet das Patrouillen-Tile-Budget mit abnehmendem Grenzertrag für größere Flottillen.
  *
- * Formel: Math.round(basePatrolTiles * (1 + 0.3 * Math.sqrt(Math.max(0, shipCount - 1))))
+ * Formel: Math.round(basePatrolTiles * (1 + 0.3 * Math.sqrt(Math.max(0, shipCount - 1))) * areaMultiplier)
  *
  * @param {import('./unitTypes.js').ShipClassKey | import('./unitTypes.js').ShipClassSpec} shipClass
  * @param {number} [shipCount=1]
+ * @param {number} [areaMultiplier=1]
  * @returns {number}
  */
-export function computePatrolTileBudget(shipClass, shipCount = 1) {
+export function computePatrolTileBudget(shipClass, shipCount = 1, areaMultiplier = 1) {
   const spec = typeof shipClass === 'string' ? SHIP_CLASSES[shipClass] : shipClass;
   if (!spec) {
     throw new Error(`Unbekannte Schiffsklasse: "${shipClass}"`);
   }
   const safeCount = Math.max(1, Math.floor(Number.isFinite(shipCount) ? shipCount : 1));
-  return Math.round(spec.basePatrolTiles * (1 + 0.3 * Math.sqrt(Math.max(0, safeCount - 1))));
+  const safeMult = Number.isFinite(areaMultiplier) && areaMultiplier > 0 ? areaMultiplier : 1;
+  return Math.round(spec.basePatrolTiles * (1 + 0.3 * Math.sqrt(Math.max(0, safeCount - 1))) * safeMult);
 }
 
 /**

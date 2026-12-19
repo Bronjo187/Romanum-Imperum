@@ -16,6 +16,7 @@ import {
   isTileInPatrolZone,
 } from './patrolZone.js';
 import { detachUnitFromHero, getUnitHeroBonuses } from '../gameplay/heroesModule.js';
+import { getResearchBonuses } from '../gameplay/researchModule.js';
 
 export { applyShipClassStats, computePatrolTileBudget, computePatrolZone, isTileInPatrolZone };
 
@@ -914,7 +915,12 @@ export class UnitsModule {
       return { ok: false, reason: 'invalid_domain' };
     }
 
-    const tileBudget = computePatrolTileBudget(unit.shipClass || 'trireme', unit.shipCount || 1);
+    const patrolAreaMult = getResearchBonuses(this._gameState, unit.faction).patrolAreaMult;
+    const tileBudget = computePatrolTileBudget(
+      unit.shipClass || 'trireme',
+      unit.shipCount || 1,
+      patrolAreaMult
+    );
     const zoneRes = computePatrolZone(this._mapGrid, centerCol, centerRow, tileBudget);
     if (!zoneRes.ok) {
       return { ok: false, reason: zoneRes.reason };
@@ -1069,12 +1075,17 @@ export class UnitsModule {
       this.issuePatrolZoneOrder(unit.id, center.col, center.row);
     }
 
+    const patrolAreaMult = getResearchBonuses(this._gameState, unit.faction).patrolAreaMult;
     return {
       ok: true,
       unitId: unit.id,
       shipClass: unit.shipClass,
       shipCount: unit.shipCount,
-      tileBudget: computePatrolTileBudget(unit.shipClass || 'trireme', unit.shipCount || 1),
+      tileBudget: computePatrolTileBudget(
+        unit.shipClass || 'trireme',
+        unit.shipCount || 1,
+        patrolAreaMult
+      ),
     };
   }
 
@@ -1169,7 +1180,13 @@ export class UnitsModule {
       }
 
       const heroSpeedMult = unit.isEmbarked ? 1 : getUnitHeroBonuses(this._gameState, unit).speedMult;
-      let speedPerDay = unit.isEmbarked ? transportSpeed : unit.speedTilesPerDay * heroSpeedMult;
+      const researchSpeedMult =
+        !unit.isEmbarked && unit.domain === 'land'
+          ? getResearchBonuses(this._gameState, unit.faction).landSpeedMult
+          : 1;
+      let speedPerDay = unit.isEmbarked
+        ? transportSpeed
+        : unit.speedTilesPerDay * heroSpeedMult * researchSpeedMult;
       let remaining = speedPerDay / ticksPerDay;
       let abortedByShortage = false;
       let waitingForEmbark = false;

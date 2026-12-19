@@ -1,6 +1,7 @@
 // @ts-check
 
 import { computeMilitaryGrainUpkeep, ensureCuriaPolitics } from './politicsModule.js';
+import { getResearchBonuses } from './researchModule.js';
 
 /**
  * Basiswerte für Roms Getreide-Ökonomie (identisch zu CAMPAIGN_CONFIG).
@@ -10,12 +11,13 @@ export const ROME_GRAIN_ECONOMY_DEFAULTS = Object.freeze({
   BASE_CONSUMPTION: 2,
   BASE_MAX_GRAIN: 200,
   MIN_RECRUIT_TICKS: 10,
-  MAX_CASTRA_REDUCTION: 0.45,
+  MAX_CASTRA_REDUCTION: 0.55,
 });
 
 /**
  * Datengetriebener Gebäude-Katalog für römische Städte & Provinzen.
  * Alle Bauzeiten sind strikt ganzzahlige Basis-Ticks (10 Basis-Ticks = 1 Spieltag).
+ * `totalsByLevel` enthält die progressiven Gesamtwerte je Ausbaustufe 1..4.
  */
 export const BUILDINGS_CATALOG = Object.freeze({
   villa_rustica: Object.freeze({
@@ -23,36 +25,40 @@ export const BUILDINGS_CATALOG = Object.freeze({
     label: 'Landgüter',
     latin: 'Villa Rustica',
     maxLevel: 4,
-    costs: Object.freeze([40, 70, 105, 145]),
-    buildTicks: Object.freeze([40, 50, 60, 70]),
+    costs: Object.freeze([40, 110, 260, 560]),
+    buildTicks: Object.freeze([40, 55, 75, 100]),
+    totalsByLevel: Object.freeze([3, 8, 17, 33]),
     effectPerLevel: Object.freeze({ grainPerDay: 3 }),
   }),
   horreum: Object.freeze({
     id: 'horreum',
     label: 'Kornspeicher',
     latin: 'Horreum',
-    maxLevel: 3,
-    costs: Object.freeze([50, 85, 130]),
-    buildTicks: Object.freeze([50, 60, 70]),
+    maxLevel: 4,
+    costs: Object.freeze([50, 135, 310, 660]),
+    buildTicks: Object.freeze([50, 65, 85, 110]),
+    totalsByLevel: Object.freeze([80, 220, 460, 860]),
     effectPerLevel: Object.freeze({ maxGrain: 80 }),
   }),
   macellum: Object.freeze({
     id: 'macellum',
     label: 'Marktplatz',
     latin: 'Macellum',
-    maxLevel: 3,
-    costs: Object.freeze([55, 95, 140]),
-    buildTicks: Object.freeze([50, 60, 70]),
+    maxLevel: 4,
+    costs: Object.freeze([55, 150, 340, 720]),
+    buildTicks: Object.freeze([50, 65, 85, 110]),
+    totalsByLevel: Object.freeze([3, 9, 21, 45]),
     effectPerLevel: Object.freeze({ goldPerDay: 3 }),
   }),
   castra: Object.freeze({
     id: 'castra',
     label: 'Kaserne',
     latin: 'Castra',
-    maxLevel: 3,
-    costs: Object.freeze([65, 110, 160]),
-    buildTicks: Object.freeze([60, 70, 80]),
-    effectPerLevel: Object.freeze({ recruitTimeReduction: 0.15 }),
+    maxLevel: 4,
+    costs: Object.freeze([65, 170, 380, 800]),
+    buildTicks: Object.freeze([60, 75, 95, 120]),
+    totalsByLevel: Object.freeze([0.12, 0.24, 0.38, 0.55]),
+    effectPerLevel: Object.freeze({ recruitTimeReduction: 0.12 }),
   }),
 });
 
@@ -61,6 +67,21 @@ export const BUILDINGS_CATALOG = Object.freeze({
 const BUILDING_IDS = /** @type {ReadonlyArray<BuildingId>} */ (
   Object.freeze(/** @type {BuildingId[]} */ (Object.keys(BUILDINGS_CATALOG)))
 );
+
+/**
+ * Liefert den progressiven Gesamtwert eines Gebäudes auf der angegebenen Stufe (0 = 0).
+ * @param {BuildingId} buildingId
+ * @param {number} level
+ * @returns {number}
+ */
+export function getBuildingLevelTotal(buildingId, level) {
+  const spec = BUILDINGS_CATALOG[buildingId];
+  if (!spec || typeof level !== 'number' || !Number.isFinite(level) || level <= 0) {
+    return 0;
+  }
+  const idx = Math.min(spec.maxLevel, Math.floor(level)) - 1;
+  return spec.totalsByLevel[idx] || 0;
+}
 
 /**
  * Erzeugt ein frisches Gebäude-Stufen-Objekt für eine Stadt.
@@ -151,22 +172,22 @@ export function getCityById(state, cityId, mapGrid = null) {
 }
 
 /**
- * Berechnet Roms maximales Kornspeicher-Limit (Basis 200 + 80 pro Horreum-Stufe in unzerstörten römischen Städten).
+ * Berechnet Roms maximales Kornspeicher-Limit (Basis 200 + progressive Horreum-Boni + Forschungsbonus).
  * @param {any} state
  * @param {any} [mapGrid=null]
  * @returns {number}
  */
 export function getRomeMaxGrain(state, mapGrid = null) {
   const cities = getCitiesList(state, mapGrid);
-  const perLevel = BUILDINGS_CATALOG.horreum.effectPerLevel.maxGrain;
   let bonus = 0;
   for (let i = 0; i < cities.length; i++) {
     const city = cities[i];
     if (!city || city.faction !== 'rome' || city.razed === true) continue;
     const lvl = city.buildings?.horreum || 0;
-    if (lvl > 0) bonus += lvl * perLevel;
+    if (lvl > 0) bonus += getBuildingLevelTotal('horreum', lvl);
   }
-  return ROME_GRAIN_ECONOMY_DEFAULTS.BASE_MAX_GRAIN + bonus;
+  const researchBonus = getResearchBonuses(state, 'rome').maxGrainBonus;
+  return ROME_GRAIN_ECONOMY_DEFAULTS.BASE_MAX_GRAIN + bonus + researchBonus;
 }
 
 /**
@@ -190,8 +211,6 @@ export function getRomeGrainEconomy(state, mapGrid = null) {
   const baseConsumption = ROME_GRAIN_ECONOMY_DEFAULTS.BASE_CONSUMPTION;
 
   const cities = getCitiesList(state, mapGrid);
-  const grainPerVilla = BUILDINGS_CATALOG.villa_rustica.effectPerLevel.grainPerDay;
-  const maxGrainPerHorreum = BUILDINGS_CATALOG.horreum.effectPerLevel.maxGrain;
 
   let buildingProduction = 0;
   let cityConsumption = 0;
@@ -203,12 +222,12 @@ export function getRomeGrainEconomy(state, mapGrid = null) {
 
     const villaLvl = city.buildings?.villa_rustica || 0;
     if (villaLvl > 0) {
-      buildingProduction += villaLvl * grainPerVilla;
+      buildingProduction += getBuildingLevelTotal('villa_rustica', villaLvl);
     }
 
     const horreumLvl = city.buildings?.horreum || 0;
     if (horreumLvl > 0) {
-      horreumBonus += horreumLvl * maxGrainPerHorreum;
+      horreumBonus += getBuildingLevelTotal('horreum', horreumLvl);
     }
 
     if (city.occupied === true && typeof city.upkeepGrainPerDay === 'number' && city.upkeepGrainPerDay > 0) {
@@ -217,7 +236,8 @@ export function getRomeGrainEconomy(state, mapGrid = null) {
   }
 
   const armyConsumption = computeMilitaryGrainUpkeep(state, 'rome');
-  const maxGrain = ROME_GRAIN_ECONOMY_DEFAULTS.BASE_MAX_GRAIN + horreumBonus;
+  const researchMaxGrainBonus = getResearchBonuses(state, 'rome').maxGrainBonus;
+  const maxGrain = ROME_GRAIN_ECONOMY_DEFAULTS.BASE_MAX_GRAIN + horreumBonus + researchMaxGrainBonus;
   const netPerDay = baseProduction + buildingProduction - baseConsumption - armyConsumption - cityConsumption;
 
   return {
@@ -240,7 +260,6 @@ export function getRomeGrainEconomy(state, mapGrid = null) {
  */
 export function getRomeBuildingGoldIncome(state, mapGrid = null) {
   const cities = getCitiesList(state, mapGrid);
-  const goldPerMacellum = BUILDINGS_CATALOG.macellum.effectPerLevel.goldPerDay;
   let total = 0;
 
   for (let i = 0; i < cities.length; i++) {
@@ -248,7 +267,7 @@ export function getRomeBuildingGoldIncome(state, mapGrid = null) {
     if (!city || city.faction !== 'rome' || city.razed === true) continue;
     const lvl = city.buildings?.macellum || 0;
     if (lvl > 0) {
-      total += lvl * goldPerMacellum;
+      total += getBuildingLevelTotal('macellum', lvl);
     }
   }
 
@@ -257,7 +276,7 @@ export function getRomeBuildingGoldIncome(state, mapGrid = null) {
 
 /**
  * Berechnet die effektive Aushebungszeit (Integer-Ticks) für Land-Einheiten in einer Stadt
- * unter Berücksichtigung der dortigen Kaserne (Castra: -15 % pro Stufe, max. -45 %, mind. 10 Ticks).
+ * unter Berücksichtigung der dortigen Kaserne (Castra: -12/-24/-38/-55 %, mind. 10 Ticks).
  *
  * @param {any} state
  * @param {string} cityId
@@ -283,7 +302,7 @@ export function getCityRecruitTicks(state, cityId, baseBuildTicks, mapGrid = nul
 
   const reduction = Math.min(
     ROME_GRAIN_ECONOMY_DEFAULTS.MAX_CASTRA_REDUCTION,
-    castraLevel * BUILDINGS_CATALOG.castra.effectPerLevel.recruitTimeReduction
+    getBuildingLevelTotal('castra', castraLevel)
   );
   return Math.max(ROME_GRAIN_ECONOMY_DEFAULTS.MIN_RECRUIT_TICKS, Math.round(safeBase * (1 - reduction)));
 }

@@ -108,6 +108,8 @@ test('Schritt 7 (1): 4. Schiffstyp "transport" ist reine Pool-Einheit ohne Karte
 test('Schritt 7 (2): Bau & Abbruch aller 3 Kriegsschiff-Klassen und römischer Legionen an eigenen Häfen/Städten', () => {
   const { gameState, timeSystem, mapGrid, unitsModule, recruitmentModule, dispatcher } = createHarness();
   gameState.factions.rome.politics.treasury = 500;
+  gameState.factions.rome.research.levels.navy = 3;
+  gameState.factions.rome.research.levels.army = 3;
 
   // Abbruch erstattet volle Goldkosten
   const cancelTarget = dispatcher.dispatch({

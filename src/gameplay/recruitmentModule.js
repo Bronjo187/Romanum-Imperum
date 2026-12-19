@@ -3,6 +3,7 @@
 import { TIME_CONFIG } from '../time/timeConfig.js';
 import { RECRUITMENT_CATALOG, SHIP_CLASSES } from '../units/unitTypes.js';
 import { ensureCuriaPolitics } from './politicsModule.js';
+import { getResearchBonuses } from './researchModule.js';
 
 const ROMAN_LEGION_COGNOMINA = Object.freeze([
   'Augusta',
@@ -184,20 +185,28 @@ export class RecruitmentModule {
       locationName = chosenPort.name;
     }
 
+    const researchBonuses = item.domain === 'sea' ? getResearchBonuses(this._gameState, faction) : null;
+    const effectiveCostGold = researchBonuses
+      ? Math.max(1, Math.round(item.costGold * researchBonuses.shipCostMult))
+      : item.costGold;
+
     const politics = ensureCuriaPolitics(factionObj);
-    if (!politics || politics.treasury < item.costGold) {
+    if (!politics || politics.treasury < effectiveCostGold) {
       return {
         ok: false,
         reason: 'insufficient_gold',
-        requiredGold: item.costGold,
+        requiredGold: effectiveCostGold,
         treasury: politics ? politics.treasury : 0,
       };
     }
 
-    politics.treasury = Math.max(0, Math.round(politics.treasury - item.costGold));
+    politics.treasury = Math.max(0, Math.round(politics.treasury - effectiveCostGold));
 
     const queue = this.getQueue(faction);
-    const durationTicks = Math.max(1, Math.round(item.buildDays * TIME_CONFIG.BASE_TICKS_PER_DAY));
+    const baseTicks = item.buildDays * TIME_CONFIG.BASE_TICKS_PER_DAY;
+    const durationTicks = researchBonuses
+      ? Math.max(1, Math.round(baseTicks * researchBonuses.shipBuildTimeMult))
+      : Math.max(1, Math.round(baseTicks));
     const startedAtBaseTick = this._currentBaseTick;
     const readyAtBaseTick = startedAtBaseTick + durationTicks;
 
@@ -212,8 +221,8 @@ export class RecruitmentModule {
       cityId: resolvedCityId,
       portId: resolvedPortId,
       locationName,
-      costGold: item.costGold,
-      durationDays: item.buildDays,
+      costGold: effectiveCostGold,
+      durationDays: durationTicks / TIME_CONFIG.BASE_TICKS_PER_DAY,
       startedAtBaseTick,
       readyAtBaseTick,
     };

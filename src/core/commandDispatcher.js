@@ -6,7 +6,14 @@ import {
   unassignHeroFromUnit,
   unlockHero,
 } from '../gameplay/heroesModule.js';
-import { enqueueBuildingConstruction } from '../gameplay/buildingsModule.js';
+import { BUILDINGS_CATALOG, enqueueBuildingConstruction, getCityById } from '../gameplay/buildingsModule.js';
+import {
+  checkBuildingResearchUnlock,
+  checkLandUnitResearchUnlock,
+  checkMergeResearchUnlock,
+  checkShipResearchUnlock,
+  startResearch,
+} from '../gameplay/researchModule.js';
 
 /**
  * Zentrales Command-Pattern (Multiplayer-Vorbereitung).
@@ -32,6 +39,7 @@ import { enqueueBuildingConstruction } from '../gameplay/buildingsModule.js';
  * - { type: 'BUILD_SHIP', faction: 'rome', portId?, shipClass: 'liburna' | 'trireme' | 'quinquereme' }
  * - { type: 'RECRUIT_LAND_UNIT', faction: 'rome', cityId?, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }
  * - { type: 'CONSTRUCT_BUILDING', faction: 'rome', cityId: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' }
+ * - { type: 'START_RESEARCH', faction: 'rome', branch: 'economy' | 'army' | 'navy' }
  * - { type: 'MERGE_UNITS', faction: 'rome', targetUnitId, sourceUnitIds: [id1, ...], allegiance?: 'senate' | 'personal' }
  * - { type: 'DISBAND_UNIT', faction: 'rome', unitId }
  * - { type: 'ASSIGN_HERO', faction: 'rome', heroId, unitId }
@@ -63,13 +71,14 @@ let activeDispatcher = null;
  * @typedef {{ type: 'BUILD_SHIP', faction: string, portId?: string, shipClass: 'liburna' | 'trireme' | 'quinquereme' }} BuildShipCommand
  * @typedef {{ type: 'RECRUIT_LAND_UNIT', faction: string, cityId?: string, landClass: 'centuria' | 'cohors' | 'legio', allegiance?: 'senate' | 'personal' }} RecruitLandUnitCommand
  * @typedef {{ type: 'CONSTRUCT_BUILDING', faction: string, cityId?: string, buildingId: 'villa_rustica' | 'horreum' | 'macellum' | 'castra' }} ConstructBuildingCommand
+ * @typedef {{ type: 'START_RESEARCH', faction: string, branch: 'economy' | 'army' | 'navy' }} StartResearchCommand
  * @typedef {{ type: 'MERGE_UNITS', faction: string, targetUnitId: number, sourceUnitIds: number[], allegiance?: 'senate' | 'personal' }} MergeUnitsCommand
  * @typedef {{ type: 'DISBAND_UNIT', faction: string, unitId: number }} DisbandUnitCommand
  * @typedef {{ type: 'ASSIGN_HERO', faction: string, heroId: string, unitId: number }} AssignHeroCommand
  * @typedef {{ type: 'UNASSIGN_HERO', faction: string, heroId: string, unitId: number }} UnassignHeroCommand
  * @typedef {{ type: 'ACK_HERO_CARD', faction: string, heroId: string }} AckHeroCardCommand
  * @typedef {{ type: 'DEV_UNLOCK_HERO', faction: string, heroId: string }} DevUnlockHeroCommand
- * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | ConstructBuildingCommand | MergeUnitsCommand | DisbandUnitCommand | AssignHeroCommand | UnassignHeroCommand | AckHeroCardCommand | DevUnlockHeroCommand} GameCommand
+ * @typedef {MoveUnitCommand | CancelOrderCommand | SetPatrolZoneCommand | AttackUnitCommand | AttackTargetCommand | ResolveDilemmaCommand | BindUnitPersonalCommand | SubvertSenateCommand | AbolishSenateAuthorityCommand | SetPoliticalStanceCommand | GiveSenateSpeechCommand | CallBudgetVoteCommand | ExpandSenateAdlectioCommand | ResolveCrisisStatementCommand | RecruitUnitCommand | CancelRecruitmentCommand | BuildShipCommand | RecruitLandUnitCommand | ConstructBuildingCommand | StartResearchCommand | MergeUnitsCommand | DisbandUnitCommand | AssignHeroCommand | UnassignHeroCommand | AckHeroCardCommand | DevUnlockHeroCommand} GameCommand
  */
 
 export class CommandDispatcher {
@@ -79,13 +88,22 @@ export class CommandDispatcher {
    * @param {import('../gameplay/politicsModule.js').PoliticsModule | null} [params.politicsModule]
    * @param {import('../gameplay/recruitmentModule.js').RecruitmentModule | null} [params.recruitmentModule]
    * @param {import('../gameplay/campaignModule.js').CampaignModule | null} [params.campaignModule]
+   * @param {import('../gameplay/researchModule.js').ResearchModule | null} [params.researchModule]
    * @param {import('./eventBus.js').EventBus} [params.eventBus]
    */
-  constructor({ unitsModule, politicsModule = null, recruitmentModule = null, campaignModule = null, eventBus = null }) {
+  constructor({
+    unitsModule,
+    politicsModule = null,
+    recruitmentModule = null,
+    campaignModule = null,
+    researchModule = null,
+    eventBus = null,
+  }) {
     this._unitsModule = unitsModule;
     this._politicsModule = politicsModule;
     this._recruitmentModule = recruitmentModule;
     this._campaignModule = campaignModule;
+    this._researchModule = researchModule;
     this._eventBus = eventBus;
     activeDispatcher = this;
   }
@@ -109,6 +127,13 @@ export class CommandDispatcher {
    */
   setCampaignModule(campaignModule) {
     this._campaignModule = campaignModule;
+  }
+
+  /**
+   * @param {import('../gameplay/researchModule.js').ResearchModule | null} researchModule
+   */
+  setResearchModule(researchModule) {
+    this._researchModule = researchModule;
   }
 
   /**
@@ -195,6 +220,10 @@ export class CommandDispatcher {
 
     if (cmd.type === 'CONSTRUCT_BUILDING') {
       return this._handleConstructBuilding(cmd);
+    }
+
+    if (cmd.type === 'START_RESEARCH') {
+      return this._handleStartResearch(cmd);
     }
 
     if (cmd.type === 'MERGE_UNITS') {
@@ -604,6 +633,24 @@ export class CommandDispatcher {
     }
 
     const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const state = this._getGameState();
+    if (state) {
+      let unlock = { ok: true };
+      if (cmd.itemId === 'legion') {
+        unlock = checkLandUnitResearchUnlock(state, 'legio', factionId);
+      } else if (
+        cmd.itemId === 'transport' ||
+        cmd.itemId === 'liburna' ||
+        cmd.itemId === 'trireme' ||
+        cmd.itemId === 'quinquereme'
+      ) {
+        unlock = checkShipResearchUnlock(state, cmd.itemId, factionId);
+      }
+      if (!unlock.ok) {
+        return this._reject(cmd, unlock.reason || 'research_locked', unlock);
+      }
+    }
+
     const result = this._recruitmentModule.enqueueRecruitment({
       faction: factionId,
       itemId: cmd.itemId,
@@ -658,6 +705,14 @@ export class CommandDispatcher {
     }
 
     const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const state = this._getGameState();
+    if (state) {
+      const unlock = checkShipResearchUnlock(state, cmd.shipClass, factionId);
+      if (!unlock.ok) {
+        return this._reject(cmd, unlock.reason || 'research_locked', unlock);
+      }
+    }
+
     const portId = typeof cmd.portId === 'string' && cmd.portId ? cmd.portId : 'ostiaPort';
     const result = this._campaignModule.enqueueShipBuild({
       faction: factionId,
@@ -686,6 +741,14 @@ export class CommandDispatcher {
     }
 
     const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const state = this._getGameState();
+    if (state) {
+      const unlock = checkLandUnitResearchUnlock(state, cmd.landClass, factionId);
+      if (!unlock.ok) {
+        return this._reject(cmd, unlock.reason || 'research_locked', unlock);
+      }
+    }
+
     const cityId = typeof cmd.cityId === 'string' && cmd.cityId ? cmd.cityId : 'rome';
     const allegiance = cmd.allegiance === 'personal' ? 'personal' : 'senate';
     const result = this._campaignModule.enqueueLandUnitBuild({
@@ -715,6 +778,33 @@ export class CommandDispatcher {
     const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
     const cityId = typeof cmd.cityId === 'string' && cmd.cityId ? cmd.cityId : 'rome';
 
+    const state = this._getGameState();
+    if (state) {
+      const mapGrid = this._unitsModule?._mapGrid || this._campaignModule?._mapGrid || null;
+      const city = getCityById(state, cityId, mapGrid);
+      if (city && city.faction === factionId && city.razed !== true) {
+        const currentLevel = city.buildings?.[cmd.buildingId] || 0;
+        const queue = state.factions?.[factionId]?.constructionQueue;
+        let queued = 0;
+        if (Array.isArray(queue)) {
+          for (let i = 0; i < queue.length; i++) {
+            const q = queue[i];
+            if (q && q.cityId === city.id && q.buildingId === cmd.buildingId) {
+              queued += 1;
+            }
+          }
+        }
+        const nextLevel = currentLevel + queued + 1;
+        const spec = BUILDINGS_CATALOG[/** @type {keyof typeof BUILDINGS_CATALOG} */ (cmd.buildingId)];
+        if (spec && nextLevel >= 2 && nextLevel <= spec.maxLevel) {
+          const unlock = checkBuildingResearchUnlock(state, cmd.buildingId, nextLevel, factionId);
+          if (!unlock.ok) {
+            return this._reject(cmd, unlock.reason || 'research_locked', unlock);
+          }
+        }
+      }
+    }
+
     let result;
     if (this._campaignModule && typeof this._campaignModule.enqueueBuildingConstruction === 'function') {
       result = this._campaignModule.enqueueBuildingConstruction({
@@ -723,7 +813,6 @@ export class CommandDispatcher {
         buildingId: cmd.buildingId,
       });
     } else {
-      const state = this._getGameState();
       if (!state) {
         return this._reject(cmd, 'no_state');
       }
@@ -733,6 +822,44 @@ export class CommandDispatcher {
         buildingId: cmd.buildingId,
         currentBaseTick: state?.units?.baseTicksProcessed || 0,
         mapGrid: this._unitsModule?._mapGrid || null,
+        eventBus: this._eventBus,
+      });
+    }
+
+    if (!result.ok) {
+      return this._reject(cmd, result.reason || 'rejected', result);
+    }
+
+    if (this._eventBus) {
+      this._eventBus.emit('command:executed', { command: cmd, result });
+    }
+    return result;
+  }
+
+  /**
+   * @param {StartResearchCommand} cmd
+   */
+  _handleStartResearch(cmd) {
+    if (typeof cmd.branch !== 'string' || !cmd.branch) {
+      return this._reject(cmd, 'invalid_payload');
+    }
+
+    const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    let result;
+    if (this._researchModule && typeof this._researchModule.startResearch === 'function') {
+      result = this._researchModule.startResearch({
+        faction: factionId,
+        branch: cmd.branch,
+      });
+    } else {
+      const state = this._getGameState();
+      if (!state) {
+        return this._reject(cmd, 'no_state');
+      }
+      result = startResearch(state, {
+        faction: factionId,
+        branch: cmd.branch,
+        currentBaseTick: state?.units?.baseTicksProcessed || 0,
         eventBus: this._eventBus,
       });
     }
@@ -759,6 +886,30 @@ export class CommandDispatcher {
     }
 
     const factionId = typeof cmd.faction === 'string' && cmd.faction ? cmd.faction : 'rome';
+    const state = this._getGameState();
+    if (state && this._unitsModule) {
+      const target = this._unitsModule.getUnitById(cmd.targetUnitId);
+      if (target && target.alive && target.faction === factionId && target.domain === 'land') {
+        let totalWeight = typeof target.cohortWeight === 'number' ? target.cohortWeight : 1;
+        const seen = new Set([cmd.targetUnitId]);
+        for (let i = 0; i < cmd.sourceUnitIds.length; i++) {
+          const srcId = cmd.sourceUnitIds[i];
+          if (seen.has(srcId)) continue;
+          seen.add(srcId);
+          const src = this._unitsModule.getUnitById(srcId);
+          if (src && src.alive && src.faction === factionId && src.domain === 'land') {
+            totalWeight += typeof src.cohortWeight === 'number' ? src.cohortWeight : 1;
+          }
+        }
+        if (totalWeight >= 4) {
+          const unlock = checkMergeResearchUnlock(state, totalWeight, factionId);
+          if (!unlock.ok) {
+            return this._reject(cmd, unlock.reason || 'research_locked', unlock);
+          }
+        }
+      }
+    }
+
     const allegiance =
       cmd.allegiance === 'personal' ? 'personal' : cmd.allegiance === 'senate' ? 'senate' : undefined;
     const result = this._campaignModule.mergeUnits({

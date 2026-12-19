@@ -47,6 +47,7 @@ function createMergeEnv({ loyalSeatsMajority = true } = {}) {
   });
 
   const rome = gameState.factions.rome;
+  rome.research.levels.army = 3;
   const politics = ensureCuriaPolitics(rome);
   politics.treasury = 300;
   politics.senateMode = 'republic';

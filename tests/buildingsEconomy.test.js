@@ -152,7 +152,7 @@ test('2) Landgüter & Kornspeicher: Villa Rustica liefert +3/Tag (netPerDay +1),
   assert.equal(getRomeGrainEconomy(gameState).maxGrain, 280);
 });
 
-test('3) Marktplatz & Kaserne: Macellum bringt +3 Gold/Tag, Castra Stufe 1 verkürzt Legio von 140 auf 119 Ticks', () => {
+test('3) Marktplatz & Kaserne: Macellum bringt +3 Gold/Tag, Castra Stufe 1 verkürzt Legio von 140 auf 123 Ticks', () => {
   const { gameState, dispatcher, stepBaseTicks } = createHarness();
   const rome = gameState.factions.rome;
   rome.politics.treasury = 400;
@@ -189,9 +189,10 @@ test('3) Marktplatz & Kaserne: Macellum bringt +3 Gold/Tag, Castra Stufe 1 verk�
   stepBaseTicks(60);
   assert.equal(gameState.map.cities.rome.buildings.castra, 1);
 
-  assert.equal(getCityRecruitTicks(gameState, 'rome', 140), 119);
+  assert.equal(getCityRecruitTicks(gameState, 'rome', 140), 123);
 
-  // RECRUIT_LAND_UNIT für volle Legion muss exakt 119 Ticks dauern
+  // RECRUIT_LAND_UNIT für volle Legion (erfordert Heer Stufe 3) muss exakt 123 Ticks dauern
+  rome.research.levels.army = 3;
   rome.politics.treasury = 500;
   const recruitRes = dispatcher.dispatch({
     type: 'RECRUIT_LAND_UNIT',
@@ -201,8 +202,8 @@ test('3) Marktplatz & Kaserne: Macellum bringt +3 Gold/Tag, Castra Stufe 1 verk�
     allegiance: 'senate',
   });
   assert.equal(recruitRes.ok, true);
-  assert.equal(recruitRes.order.buildTicks, 119);
-  assert.equal(recruitRes.order.readyAtBaseTick - recruitRes.order.startedAtBaseTick, 119);
+  assert.equal(recruitRes.order.buildTicks, 123);
+  assert.equal(recruitRes.order.readyAtBaseTick - recruitRes.order.startedAtBaseTick, 123);
 });
 
 test('4) Validierung & sequenzielle Queue: Goldmangel, fremde/zerstörte Stadt, maxLevel & additive Ziel-Ticks', () => {
@@ -221,7 +222,7 @@ test('4) Validierung & sequenzielle Queue: Goldmangel, fremde/zerstörte Stadt, 
   assert.equal(noGold.reason, 'Nicht genug Gold');
 
   // Fremde Stadt (Karthago gehört nicht Rom)
-  rome.politics.treasury = 500;
+  rome.politics.treasury = 2000;
   const foreignCity = dispatcher.dispatch({
     type: 'CONSTRUCT_BUILDING',
     faction: 'rome',
@@ -240,7 +241,8 @@ test('4) Validierung & sequenzielle Queue: Goldmangel, fremde/zerstörte Stadt, 
   });
   assert.equal(razedCity.ok, false);
 
-  // Sequenzielle Queue in derselben Stadt (Horreum Stufe 1: 50 Ticks, Stufe 2: 60 Ticks, Stufe 3: 70 Ticks)
+  // Sequenzielle Queue in derselben Stadt (Horreum Stufe 1–4 mit Wirtschaft Stufe 4: 50 / 65 / 85 / 110 Ticks)
+  rome.research.levels.economy = 4;
   const h1 = dispatcher.dispatch({
     type: 'CONSTRUCT_BUILDING',
     faction: 'rome',
@@ -259,20 +261,28 @@ test('4) Validierung & sequenzielle Queue: Goldmangel, fremde/zerstörte Stadt, 
     cityId: 'rome',
     buildingId: 'horreum',
   });
-  assert.equal(h1.ok, true);
-  assert.equal(h2.ok, true);
-  assert.equal(h3.ok, true);
-  assert.equal(h1.order.readyAtBaseTick, 50);
-  assert.equal(h2.order.readyAtBaseTick, 110);
-  assert.equal(h3.order.readyAtBaseTick, 180);
-
-  // Überschreiten von maxLevel (Horreum maxLevel = 3) wird sauber abgelehnt
   const h4 = dispatcher.dispatch({
     type: 'CONSTRUCT_BUILDING',
     faction: 'rome',
     cityId: 'rome',
     buildingId: 'horreum',
   });
-  assert.equal(h4.ok, false);
-  assert.equal(h4.reason, 'Maximale Ausbaustufe erreicht');
+  assert.equal(h1.ok, true);
+  assert.equal(h2.ok, true);
+  assert.equal(h3.ok, true);
+  assert.equal(h4.ok, true);
+  assert.equal(h1.order.readyAtBaseTick, 50);
+  assert.equal(h2.order.readyAtBaseTick, 115);
+  assert.equal(h3.order.readyAtBaseTick, 200);
+  assert.equal(h4.order.readyAtBaseTick, 310);
+
+  // Überschreiten von maxLevel (Horreum maxLevel = 4) wird sauber abgelehnt
+  const h5 = dispatcher.dispatch({
+    type: 'CONSTRUCT_BUILDING',
+    faction: 'rome',
+    cityId: 'rome',
+    buildingId: 'horreum',
+  });
+  assert.equal(h5.ok, false);
+  assert.equal(h5.reason, 'Maximale Ausbaustufe erreicht');
 });

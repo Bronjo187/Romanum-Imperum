@@ -28,6 +28,7 @@ import {
   getRomeMaxGrain,
   processConstructionQueue,
 } from './buildingsModule.js';
+import { getResearchBonuses, getResearchBonusesFromFaction } from './researchModule.js';
 
 /**
  * Konvertiert eine positive Ganzzahl deterministisch in römische Ziffern.
@@ -166,6 +167,16 @@ export function getEffectiveAttack(unit, faction = null) {
       }
     } else if (isSenateSupplyBlockaded(faction)) {
       atk *= CURIA_CONFIG.SENATE_BLOCKADE_ATTACK_MULT;
+    }
+
+    const researchBonuses = getResearchBonusesFromFaction(faction);
+    if (unit.domain === 'land') {
+      atk *= researchBonuses.landAttackMult;
+    } else if (
+      unit.domain === 'sea' &&
+      (unit.shipClass === 'trireme' || unit.shipClass === 'quinquereme')
+    ) {
+      atk *= researchBonuses.heavyShipAttackMult;
     }
   }
 
@@ -852,7 +863,9 @@ export class CampaignModule {
     }
 
     const politics = ensureCuriaPolitics(factionObj);
-    const cost = spec.buildCost;
+    const researchBonuses = getResearchBonuses(this._gameState, faction);
+    const cost = Math.max(1, Math.round(spec.buildCost * researchBonuses.shipCostMult));
+    const buildTicks = Math.max(10, Math.round(spec.buildTicks * researchBonuses.shipBuildTimeMult));
     if (!politics || politics.treasury < cost) {
       return {
         ok: false,
@@ -879,7 +892,7 @@ export class CampaignModule {
 
     const baseStartTick =
       lastReadyAtTick >= this._currentBaseTick ? lastReadyAtTick : this._currentBaseTick;
-    const readyAtBaseTick = baseStartTick + spec.buildTicks;
+    const readyAtBaseTick = baseStartTick + buildTicks;
 
     const order = {
       id: this._nextShipyardOrderId++,
@@ -889,8 +902,8 @@ export class CampaignModule {
       portName: resolvedPort.name,
       shipClass: spec.key,
       label: spec.label,
-      buildCost: spec.buildCost,
-      buildTicks: spec.buildTicks,
+      buildCost: cost,
+      buildTicks,
       startedAtBaseTick: this._currentBaseTick,
       readyAtBaseTick,
       col: resolvedPort.col,
@@ -2830,13 +2843,13 @@ export class CampaignModule {
       const city = cities[i];
       if (city.faction !== 'rome' || !city.occupied || city.razed) continue;
 
-      // a) Tägliche Steuereinnahmen (+15% bei Optimaten-Ausrichtung) & Garnisons-Sold
+      // a) Tägliche Steuereinnahmen (+15% bei Optimaten-Ausrichtung, +25% bei Wirtschaft Stufe 3) & Garnisons-Sold
       if (politics) {
         const rawTax = city.taxIncomePerDay || 0;
-        const effectiveTax =
-          politics.stance === 'optimates'
-            ? Math.round(rawTax * CURIA_CONFIG.OPTIMATES_TAX_BONUS_MULT)
-            : rawTax;
+        const stanceMult =
+          politics.stance === 'optimates' ? CURIA_CONFIG.OPTIMATES_TAX_BONUS_MULT : 1;
+        const researchTaxMult = getResearchBonuses(this._gameState, 'rome').occupiedTaxMult;
+        const effectiveTax = Math.round(rawTax * stanceMult * researchTaxMult);
         const netGold = effectiveTax - (city.upkeepGoldPerDay || 0);
         if (netGold !== 0) {
           politics.treasury = Math.max(0, politics.treasury + netGold);

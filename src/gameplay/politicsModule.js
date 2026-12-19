@@ -4,6 +4,7 @@ import { DILEMMAS, getDilemmaById } from '../data/dilemmas.js';
 import { CRISIS_EVENTS, CAUSAL_CRISIS_EVENTS, getCrisisEventById } from '../data/crisisEvents.js';
 import { SeededPRNG } from '../core/prng.js';
 import { LAND_CLASSES } from '../units/unitTypes.js';
+import { getResearchBonuses } from './researchModule.js';
 
 /** Anti-Spam-Cooldown zwischen zwei politischen Dilemmata (1120 Basis-Ticks = 16 Spielwochen / 112 Tage) */
 export const DILEMMA_COOLDOWN_TICKS = 1120;
@@ -304,8 +305,11 @@ export function computePeopleDailyDrift(state, factionId = 'rome') {
   const victoryMomentum =
     politics.victoryMomentumUntilTick > currentTick ? CURIA_CONFIG.VICTORY_MOMENTUM_DAILY_DRIFT : 0;
 
+  // 7) Wirtschaftsforschung Stufe 4: leichter positiver Volks-Drift
+  const research = getResearchBonuses(state, factionId).peopleDailyDriftBonus;
+
   const totalDrift = round2(
-    base + grain + stance + taxesAndOccupation + warWeariness + victoryMomentum
+    base + grain + stance + taxesAndOccupation + warWeariness + victoryMomentum + research
   );
 
   return {
@@ -317,6 +321,7 @@ export function computePeopleDailyDrift(state, factionId = 'rome') {
       taxesAndOccupation,
       warWeariness,
       victoryMomentum,
+      research,
     },
   };
 }
@@ -438,7 +443,8 @@ export function computeMilitaryGrainUpkeep(state, factionId = 'rome', unitsOverr
     totalGrain += getUnitGrainUpkeep(u);
   }
 
-  return totalGrain;
+  const grainMult = getResearchBonuses(state, factionId).grainUpkeepMult;
+  return grainMult === 1 ? totalGrain : round2(totalGrain * grainMult);
 }
 
 /**

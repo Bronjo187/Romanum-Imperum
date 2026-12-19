@@ -214,6 +214,7 @@ test('Schiffstypen (2): BUILD_SHIP validiert Gold & Hafen, baut sequenziell per 
   assert.equal(gameState.factions.rome.politics.treasury, 300 - 45);
   assert.equal(order1.order.readyAtBaseTick, 50);
 
+  gameState.factions.rome.research.levels.navy = 3;
   const order2 = dispatcher.dispatch({
     type: 'BUILD_SHIP',
     faction: 'rome',

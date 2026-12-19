@@ -85,6 +85,14 @@ export class GameState {
         shipyardQueue: [],
         barracksQueue: [],
         constructionQueue: [],
+        research: {
+          levels: {
+            economy: 1,
+            army: 1,
+            navy: 1,
+          },
+          active: null,
+        },
         heroes: {},
         grain: 100,
         maxGrain: 200,
@@ -98,6 +106,7 @@ export class GameState {
           taxesAndOccupation: 0,
           warWeariness: 0,
           victoryMomentum: 0,
+          research: 0,
         },
         lowGrainDays: 0,
         stats: {

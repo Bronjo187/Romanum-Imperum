@@ -203,6 +203,7 @@ test('Phase 3A-1 (2): RECRUIT_LAND_UNIT — Gold-/Mandats-Checks, Klientel-Aushe
   const { gameState, mapGrid, unitsModule, dispatcher, stepBaseTicks } = createBarracksTestEnv();
   const rome = gameState.factions.rome;
   const politics = rome.politics;
+  rome.research.levels.army = 3;
 
   // 1) Ablehnung bei zu wenig Gold
   politics.treasury = 20;
